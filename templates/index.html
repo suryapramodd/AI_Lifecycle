@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Lifecycle Console</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><b>Model Lifecycle</b><span>Oracle-backed console</span></div>
+  <nav>
+    <button data-view="dashboard" class="on">Dashboard</button>
+    <button data-view="quality">Quality workspace</button>
+    <button data-view="data">Projects &amp; data</button>
+    <button data-view="models">Train &amp; compare</button>
+    <button data-view="recs">Recommendations</button>
+    <button data-view="monitor">Monitoring</button>
+    <button data-view="history">History &amp; audit</button>
+    <button data-view="tables">Database</button>
+  </nav>
+  <div id="dbchip" class="dbchip">Checking Oracle...</div>
+</aside>
+
+<main>
+  <header class="top">
+    <label>Monitoring type <select id="environment-kind" onchange="switchEnvironment(this.value)"><option value="air">Air Quality</option><option value="water">Water Quality</option><option value="soil">Soil Quality</option></select></label>
+    <label id="air-project-control">Project <select id="project"></select></label>
+    <label id="q-project-control" hidden>Project <select id="q-project" onchange="qSelectProject(this.value)"></select></label>
+    <span id="toast" class="toast" role="status"></span>
+  </header>
+
+  <section id="v-dashboard" class="view on">
+    <h1 id="dashboard-title">Air Quality Dashboard</h1>
+    <p id="dashboard-description" class="hint">Choose Air, Water, or Soil above to switch the graphs and statistics.</p>
+    <div id="empty" class="notice" hidden>
+      <p>No project yet. Load the air-quality sample project to try the full lifecycle: it creates a project, a dataset and 3,000 readings in Oracle.</p>
+      <button class="primary" onclick="seed()">Load sample project</button>
+    </div>
+    <div class="band" id="kpis"></div>
+    <div class="grid2">
+      <div class="panel"><h2>Model quality (F1)</h2><canvas id="c-f1"></canvas></div>
+      <div class="panel"><h2>Experiment history</h2><canvas id="c-hist"></canvas></div>
+      <div class="panel"><h2>Prediction error vs baseline</h2><canvas id="c-err"></canvas></div>
+      <div class="panel"><h2>Lifecycle status</h2><canvas id="c-status"></canvas></div>
+    </div>
+  </section>
+
+  <section id="v-quality" class="view">
+    <h1 id="quality-title">Water Quality — Training &amp; Prediction</h1>
+    <p class="hint">The monitoring type selector at the top controls this workspace. Synthetic demonstration data is not a validated environmental quality assessment.</p>
+    <div id="air-quality-workspace" hidden>
+      <div class="panel">
+        <h2>Air Quality — Training &amp; Prediction</h2>
+        <p id="air-workspace-status" class="hint">Loading air models from Oracle...</p>
+        <p>The original Air Quality workflow uses its own Oracle dataset versions and model registry. Train and deploy on the Train &amp; compare page, then use Monitoring to make predictions.</p>
+        <div class="row">
+          <button class="primary" onclick="airNavigate('models')">Train and compare Air models</button>
+          <button onclick="airNavigate('monitor')">Predict Air Quality</button>
+          <button onclick="airNavigate('data')">Manage Air datasets</button>
+        </div>
+      </div>
+    </div>
+    <div id="water-soil-workspace">
+    <div class="panel">
+      <h2 id="q-kind-heading">Water quality features</h2>
+      <input id="q-kind" type="hidden" value="water">
+      <p id="q-fields" class="hint"></p>
+    </div>
+    <div class="grid2">
+      <form class="panel" onsubmit="qUpload(event)">
+        <h2>Upload labeled CSV</h2><p class="hint">CSV must contain the listed numeric features and a quality column with GOOD, MODERATE or POOR labels.</p>
+        <input id="q-name" name="name" placeholder="Dataset name (optional)"><input id="q-file" name="file" type="file" accept=".csv" required>
+        <button class="primary">Upload dataset</button>
+      </form>
+      <div class="panel"><h2>Demo data</h2><p class="hint">Generate 450 synthetic, artificially labeled rows to test the workflow. Not real water or soil standards.</p><button onclick="qDemo()">Generate demo dataset</button></div>
+    </div>
+    <form class="panel" onsubmit="qTrain(event,'q')"><h2>Train a quality classifier</h2>
+      <div class="row"><select id="q-dataset" required></select><select id="q-algo"><option>RandomForest</option><option>DecisionTree</option><option>LogisticRegression</option><option>KNN</option><option>GradientBoosting</option></select><button class="primary">Train selected</button><button type="button" onclick="qTrainAll('q')">Train all 5</button></div>
+    </form>
+    <div class="panel"><h2>Model comparison &amp; deployment</h2><div id="q-models"></div></div>
+    <form class="panel" onsubmit="qPredict(event,'qf','q-result')"><h2>Predict quality using deployed model</h2><div id="q-inputs" class="row"></div><button class="primary">Predict quality</button><p id="q-result" class="big"></p></form>
+    <div class="panel"><h2>Monitor deployed model</h2><p class="hint">Drift checks, alerts and automatic retraining are on the Monitoring page.</p><button type="button" onclick="document.querySelector('nav button[data-view=monitor]').click()">Open Monitoring</button></div></div>
+    </div>
+  </section>
+
+  <section id="v-data" class="view">
+    <div class="air-only">
+    <h1>Projects &amp; data</h1>
+    <div class="grid2">
+      <form class="panel" onsubmit="addProject(event)"><h2>New project</h2>
+        <input id="p-name" placeholder="Project name" required><input id="p-desc" placeholder="Description">
+        <button class="primary">Create project</button></form>
+      <form class="panel" onsubmit="addDataset(event)"><h2>New dataset</h2>
+        <input id="d-name" placeholder="Dataset name" required><input id="d-src" placeholder="Source (e.g. city sensor CSV)">
+        <button class="primary">Add dataset</button></form>
+    </div>
+    <form class="panel" onsubmit="addVersion(event)"><h2>Add a dataset version</h2>
+      <p class="hint">Upload a CSV with timestamp, PM2.5, PM10, temperature, humidity and wind speed columns, or generate synthetic readings.</p>
+      <div class="row">
+        <select id="v-dataset"></select>
+        <input type="file" id="v-file" accept=".csv">
+        <input type="number" id="v-rows" value="2000" min="200" step="100" title="Rows to generate">
+        <select id="v-drift"><option value="none">No drift</option><option value="mild">Mild drift</option><option value="strong">Strong drift</option></select>
+        <button class="primary">Save version</button>
+      </div>
+    </form>
+    <div class="panel"><h2>Datasets</h2><div id="t-datasets"></div></div>
+    <div class="panel"><h2>Dataset versions</h2><div id="t-versions"></div></div>
+    </div>
+    <div class="q-only">
+      <h1><span class="kn">Water</span> data &amp; versions</h1>
+      <p id="qd-fields" class="hint"></p>
+      <div class="grid2">
+        <form class="panel" onsubmit="qAddProject(event)"><h2>New <span class="kn">Water</span> project</h2>
+          <input name="project_name" placeholder="Project name" required><input name="description" placeholder="Description">
+          <button class="primary">Create project</button></form>
+        <div class="panel"><h2>Projects</h2><div id="qd-projects"></div></div>
+      </div>
+      <div class="grid2">
+        <form class="panel" onsubmit="qUpload(event)"><h2>Upload a labeled CSV (new version)</h2>
+          <input name="name" placeholder="Dataset name (optional)"><input name="file" type="file" accept=".csv" required>
+          <button class="primary">Save version</button></form>
+        <form class="panel" onsubmit="qDemo(event)"><h2>Generate synthetic data</h2>
+          <p class="hint">Artificially labeled rows to test the lifecycle. Mild/strong drift shifts the feature distribution. Not real measurements.</p>
+          <div class="row"><input name="rows" type="number" value="450" min="30" max="20000" step="50" title="Rows to generate">
+          <select name="drift"><option value="none">No drift</option><option value="mild">Mild drift</option><option value="strong">Strong drift</option></select>
+          <button class="primary">Generate version</button></div></form>
+      </div>
+      <div class="panel"><h2>Dataset versions</h2><div id="qd-datasets"></div></div>
+    </div>
+  </section>
+
+  <section id="v-models" class="view">
+    <div class="air-only">
+    <h1>Train &amp; compare</h1>
+    <form class="panel" onsubmit="train(event)"><h2>Run an experiment</h2>
+      <div class="row">
+        <select id="t-version"></select>
+        <select id="t-algo"></select>
+        <input id="t-params" class="grow" placeholder='{"n_estimators": 100}'>
+        <button class="primary">Train model</button>
+        <button type="button" onclick="trainAll()">Train all 5 baselines</button>
+      </div>
+    </form>
+    <div class="panel"><h2>Model registry</h2><div id="t-registry"></div></div>
+    </div>
+    <div class="q-only">
+      <h1><span class="kn">Water</span> — train &amp; compare</h1>
+      <form class="panel" onsubmit="qTrain(event,'qm')"><h2>Run an experiment</h2>
+        <div class="row">
+          <select id="qm-dataset" required></select>
+          <select id="qm-algo" onchange="qFillParams()"></select>
+          <input id="qm-params" class="grow" placeholder='{"n_estimators": 100}'>
+          <button class="primary">Train model</button>
+          <button type="button" onclick="qTrainAll('qm')">Train all 5 baselines</button>
+        </div></form>
+      <div class="panel"><h2>Model registry</h2><div id="qm-registry"></div></div>
+    </div>
+  </section>
+
+  <section id="v-recs" class="view">
+    <div class="air-only">
+    <h1>Recommendations</h1>
+    <div class="panel">
+      <p class="hint">The recommender reads every experiment stored in Oracle. With six or more runs it fits a surrogate model on past F1 scores and ranks configurations you have not tried yet.</p>
+      <button class="primary" onclick="genRecs()">Generate recommendations</button>
+    </div>
+    <div class="panel"><h2>Suggestions</h2><div id="t-recs"></div></div>
+    <div class="panel"><h2>Best dataset version so far</h2>
+      <p class="hint">Dataset versions ranked by the average F1 of every experiment trained on them. The top row is recommended, and "Train this" uses it. The ranking is most reliable after you run "Train all 5 baselines" on each version.</p>
+      <div id="t-vrank"></div></div>
+    </div>
+    <div class="q-only">
+      <h1><span class="kn">Water</span> — recommendations</h1>
+      <div class="panel">
+        <p class="hint">The recommender reads every experiment stored for this type. With six or more runs it fits a surrogate model on past F1 scores and ranks configurations you have not tried yet.</p>
+        <button class="primary" onclick="qGenRecs()">Generate recommendations</button>
+      </div>
+      <div class="panel"><h2>Suggestions</h2><div id="qr-recs"></div></div>
+      <div class="panel"><h2>Best dataset version so far</h2>
+        <p class="hint">Datasets ranked by the average F1 of every experiment trained on them. "Train this" uses the top row.</p>
+        <div id="qr-vrank"></div></div>
+    </div>
+  </section>
+
+  <section id="v-monitor" class="view">
+    <div class="air-only">
+    <h1>Monitoring</h1>
+    <div class="panel" id="active-box"></div>
+    <div class="panel"><h2>Check the deployed model on a new data batch</h2>
+      <label class="check"><input type="checkbox" id="m-auto" checked> Retrain and redeploy automatically on a critical alert</label>
+      <div class="row">
+        <button onclick="simulate('none')">New batch, same conditions</button>
+        <button onclick="simulate('mild')">New batch, mild drift</button>
+        <button onclick="simulate('strong')">New batch, strong drift</button>
+      </div>
+      <div id="m-result"></div>
+    </div>
+    <div class="panel"><h2>Try the deployed model</h2>
+      <form class="row" onsubmit="predictNow(event)">
+        <input id="f-pm10" type="number" step="any" value="80" placeholder="PM10">
+        <input id="f-temp" type="number" step="any" value="18" placeholder="Temperature">
+        <input id="f-hum" type="number" step="any" value="65" placeholder="Humidity">
+        <input id="f-wind" type="number" step="any" value="2" placeholder="Wind speed">
+        <input id="f-hour" type="number" value="9" min="0" max="23" placeholder="Hour">
+        <input id="f-month" type="number" value="1" min="1" max="12" placeholder="Month">
+        <button class="primary">Predict</button>
+      </form>
+      <p id="pred-out" class="big"></p>
+    </div>
+    <div class="panel"><h2>Monitoring log</h2><div id="t-mon"></div></div>
+    </div>
+    <div class="q-only">
+      <h1><span class="kn">Water</span> — monitoring</h1>
+      <div class="panel" id="qmon-active"></div>
+      <div class="panel"><h2>Check the deployed model on a new data batch</h2>
+        <label class="check"><input type="checkbox" id="qmon-auto" checked> Retrain and redeploy automatically on a critical alert</label>
+        <div class="row">
+          <button onclick="qSimulate('none')">New batch, same conditions</button>
+          <button onclick="qSimulate('mild')">New batch, mild drift</button>
+          <button onclick="qSimulate('strong')">New batch, strong drift</button>
+        </div>
+        <p class="hint" style="margin-top:12px">Or evaluate a labeled dataset you already uploaded:</p>
+        <div class="row"><select id="qmon-dataset"></select><button onclick="qEvaluate()">Evaluate selected batch</button></div>
+        <div id="qmon-result"></div>
+      </div>
+      <form class="panel" onsubmit="qPredict(event,'qmf','qmon-pred')"><h2>Try the deployed model</h2>
+        <div id="qmon-inputs" class="row"></div><button class="primary" style="margin-top:10px">Predict quality</button>
+        <p id="qmon-pred" class="big"></p></form>
+      <div class="panel"><h2>Monitoring log</h2><div id="qmon-log"></div></div>
+    </div>
+  </section>
+
+  <section id="v-history" class="view">
+    <div class="air-only">
+    <h1>History &amp; audit</h1>
+    <div class="panel"><h2>Deployments</h2><div id="t-dep"></div></div>
+    <div class="panel"><h2>Experiments</h2><div id="t-exp"></div></div>
+    <div class="panel"><h2>Audit trail (written by Oracle triggers)</h2><div id="t-audit"></div></div>
+    </div>
+    <div class="q-only">
+      <h1><span class="kn">Water</span> — history &amp; audit</h1>
+      <div class="panel"><h2>Deployments</h2><div id="qh-dep"></div></div>
+      <div class="panel"><h2>Experiments</h2><div id="qh-exp"></div></div>
+      <div class="panel"><h2>Audit trail (written by Oracle triggers and the lifecycle code)</h2><div id="qh-audit"></div></div>
+    </div>
+  </section>
+
+  <section id="v-tables" class="view">
+    <h1>Database</h1>
+    <div class="panel"><div id="t-tables" class="chips"></div></div>
+    <div class="panel"><h2 id="tbl-title">Select a table</h2><div id="t-browse"></div></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+<script src="/static/quality.js"></script>
+</body>
+</html>
